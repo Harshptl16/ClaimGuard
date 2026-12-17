@@ -393,3 +393,9 @@ dotnet_naming_style.s_camelcase.capitalization = camel_case
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA2234.severity = none
 dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1861.severity = none
+
+# EF Core migrations are generated code: don't run style or quality analyzers on them.
+[src/**/Migrations/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none
