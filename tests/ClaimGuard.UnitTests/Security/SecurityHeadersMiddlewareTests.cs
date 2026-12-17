@@ -46,6 +46,35 @@ public class SecurityHeadersMiddlewareTests
             SecurityHeadersMiddleware.Headers["Content-Security-Policy"]);
     }
 
+    [Fact]
+    public async Task Swagger_ui_gets_a_scoped_policy_that_still_blocks_other_origins_and_framing()
+    {
+        var (context, feature) = CreateContext();
+        context.Request.Path = "/swagger/index.html";
+        var middleware = new SecurityHeadersMiddleware(_ => Task.CompletedTask);
+
+        await middleware.InvokeAsync(context);
+        await feature.StartAsync();
+
+        var csp = context.Response.Headers.ContentSecurityPolicy.ToString();
+        Assert.Equal(SecurityHeadersMiddleware.SwaggerContentSecurityPolicy, csp);
+        Assert.Contains("default-src 'self'", csp, StringComparison.Ordinal);
+        Assert.Contains("frame-ancestors 'none'", csp, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Api_paths_that_merely_start_with_swagger_text_keep_the_strict_policy()
+    {
+        var (context, feature) = CreateContext();
+        context.Request.Path = "/swaggerish";
+        var middleware = new SecurityHeadersMiddleware(_ => Task.CompletedTask);
+
+        await middleware.InvokeAsync(context);
+        await feature.StartAsync();
+
+        Assert.Equal(SecurityHeadersMiddleware.ApiContentSecurityPolicy, context.Response.Headers.ContentSecurityPolicy.ToString());
+    }
+
     private static (HttpContext Context, CapturingResponseFeature Feature) CreateContext()
     {
         var feature = new CapturingResponseFeature();
