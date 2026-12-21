@@ -6,12 +6,13 @@ namespace ClaimGuard.IntegrationTests.Security;
 /// <summary>
 /// Proves the baseline controls from section 5 of the plan against the running pipeline.
 /// </summary>
-public class BaselineSecurityTests
+[Collection(SharedDatabase.Name)]
+public class BaselineSecurityTests(PostgresFixture db)
 {
     [Fact]
     public async Task Health_endpoint_returns_200()
     {
-        await using var factory = new ApiFactory();
+        await using var factory = new ApiFactory(db.ConnectionString);
         var client = factory.CreateClient();
 
         var response = await client.GetAsync("/health");
@@ -22,7 +23,7 @@ public class BaselineSecurityTests
     [Fact]
     public async Task Responses_carry_security_headers_and_no_server_banner() // API8
     {
-        await using var factory = new ApiFactory();
+        await using var factory = new ApiFactory(db.ConnectionString);
         var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/v1");
@@ -37,7 +38,7 @@ public class BaselineSecurityTests
     [Fact]
     public async Task Unknown_route_returns_problem_details_without_internals() // API8
     {
-        await using var factory = new ApiFactory();
+        await using var factory = new ApiFactory(db.ConnectionString);
         var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/v1/does-not-exist");
@@ -56,7 +57,7 @@ public class BaselineSecurityTests
     public async Task Caller_over_the_limit_gets_429_with_retry_after() // API4
     {
         const int limit = 5;
-        await using var factory = new ApiFactory(permitLimit: limit);
+        await using var factory = new ApiFactory(db.ConnectionString, permitLimit: limit);
         var client = factory.CreateClient();
 
         for (var i = 0; i < limit; i++)
@@ -74,7 +75,7 @@ public class BaselineSecurityTests
     [Fact]
     public async Task Health_check_is_never_rate_limited()
     {
-        await using var factory = new ApiFactory(permitLimit: 1);
+        await using var factory = new ApiFactory(db.ConnectionString, permitLimit: 1);
         var client = factory.CreateClient();
 
         for (var i = 0; i < 5; i++)

@@ -3,25 +3,61 @@
 A secure insurance-claims REST API with a guardrailed Gen AI assistant, built on ASP.NET Core (.NET 10) and PostgreSQL.
 Every security control is mapped to the [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/editions/2023/en/0x11-t10/) and backed by an automated test or scan.
 
-> **Status:** Sprint 0 (scaffold). All data is synthetic. This is a personal learning project, not affiliated with any employer.
+> **Status:** Sprint 1 (core API). All data is synthetic. This is a personal learning project, not affiliated with any employer.
 
 ## Run it
 
 **Prerequisites:** .NET 10 SDK, Docker Desktop.
 
+### With Docker (API + PostgreSQL)
+
 ```bash
 cp .env.example .env          # then set your own POSTGRES_PASSWORD
 docker compose up --build
-curl http://localhost:8080/health      # -> Healthy
-curl http://localhost:8080/api/v1      # -> API info
 ```
 
-Without Docker:
+On startup the API applies migrations and seeds synthetic demo data. Then open:
+
+- Swagger UI: http://localhost:8080/swagger
+- Health: http://localhost:8080/health
+
+### Without Docker (API on your machine, database in Docker)
 
 ```bash
+docker compose up -d db
+dotnet user-secrets set "ConnectionStrings:ClaimGuard" \
+  "Host=localhost;Port=5432;Database=claimguard;Username=claimguard;Password=<your .env password>" \
+  --project src/ClaimGuard.Api
 dotnet run --project src/ClaimGuard.Api
-# OpenAPI document (Development only): http://localhost:5262/openapi/v1.json
+# Swagger UI: http://localhost:5262/swagger
 ```
+
+The connection string lives in .NET user-secrets, outside the repo, so no password is ever committed.
+
+## API (v1)
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/v1/claims` | Files a claim. Status is always set to `Submitted` by the server. |
+| `GET /api/v1/claims/{id}` | Returns a claim with its notes and allowed next statuses. |
+| `GET /api/v1/claims?status=&page=&pageSize=` | Adjuster queue, oldest first. Page size is capped at 50. |
+| `PATCH /api/v1/claims/{id}/status` | Moves a claim Submitted → InReview → Approved/Denied. Anything else returns 409. |
+| `POST /api/v1/claims/{id}/notes` | Adds a plain-text note (max 2,000 characters). |
+| `GET /api/v1/policies/{id}` | Returns policy details, never the policyholder's personal data. |
+| `GET /health` | Liveness check. |
+
+Sign-in and role checks on every endpoint arrive in Sprint 2.
+
+## Database migrations
+
+Migrations live in `src/ClaimGuard.Api/Data/Migrations`. After changing an entity or the DbContext:
+
+```bash
+dotnet tool restore
+dotnet ef migrations add <DescriptiveName> --project src/ClaimGuard.Api --output-dir Data/Migrations
+```
+
+A test fails the build if the model has changes that no migration covers.
 
 ## Test it
 
@@ -29,7 +65,7 @@ dotnet run --project src/ClaimGuard.Api
 dotnet test
 ```
 
-Integration tests boot the real pipeline in memory and check the security baseline: headers, ProblemDetails errors without internals, and per-caller rate limiting.
+Docker must be running: integration tests start a throwaway PostgreSQL 17 container with Testcontainers and boot the real API in memory against it. They cover the endpoints, the status state machine, the audit log and the security baseline (headers, ProblemDetails errors, rate limits, mass-assignment protection).
 
 ## Security features
 
@@ -42,7 +78,11 @@ Integration tests boot the real pipeline in memory and check the security baseli
 | Secret, SAST and image scanning in CI | — | ✅ Sprint 0 | `.github/workflows/ci.yml` |
 | Object-level authorization (BOLA) | API1 | ⏳ Sprint 2 | |
 | JWT authentication | API2 | ⏳ Sprint 2 | |
-| DTOs only, no mass assignment | API3 | ⏳ Sprint 1 | |
+| DTOs only, no mass assignment or data leaks | API3 | ✅ Sprint 1 | `ClaimsEndpointsTests`, `MappingTests`, `RequestValidationTests` |
+| Page-size cap and input length limits | API4 | ✅ Sprint 1 | `PagingTests`, `ClaimsEndpointsTests` |
+| Parameterized queries only (EF Core) | Injection | ✅ Sprint 1 | Semgrep in CI, `ClaimsEndpointsTests` |
+| Audit log of every claim change, no personal data | Logging | ✅ Sprint 1 | `ClaimsEndpointsTests` |
+| Optimistic concurrency on status changes | Business logic | ✅ Sprint 1 | `ClaimService` (xmin row version) |
 | Role policies, deny by default | API5 | ⏳ Sprint 2 | |
 | LLM output treated as untrusted | API10 | ⏳ Sprint 4 | |
 
