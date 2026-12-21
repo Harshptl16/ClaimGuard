@@ -15,3 +15,10 @@ public enum PolicyType
     Travel,
     Disability
 }
+
+public enum UserRole
+{
+    Customer,
+    Adjuster,
+    Admin
+}

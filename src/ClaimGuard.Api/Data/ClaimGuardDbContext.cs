@@ -18,6 +18,8 @@ public class ClaimGuardDbContext(DbContextOptions<ClaimGuardDbContext> options) 
 
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
 
+    public DbSet<UserAccount> Users => Set<UserAccount>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -70,6 +72,23 @@ public class ClaimGuardDbContext(DbContextOptions<ClaimGuardDbContext> options) 
                 .WithMany(c => c.Notes)
                 .HasForeignKey(n => n.ClaimId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserAccount>(entity =>
+        {
+            entity.Property(u => u.Email).HasMaxLength(320);
+            entity.HasIndex(u => u.Email).IsUnique();
+            entity.Property(u => u.PasswordHash).HasMaxLength(500);
+            entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
+            entity.HasOne(u => u.Policyholder)
+                .WithMany()
+                .HasForeignKey(u => u.PolicyholderId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // A customer account must belong to a policyholder; staff accounts must not.
+            entity.ToTable("Users", t => t.HasCheckConstraint(
+                "ck_user_policyholder_matches_role",
+                "(\"Role\" = 'Customer' AND \"PolicyholderId\" IS NOT NULL) OR (\"Role\" <> 'Customer' AND \"PolicyholderId\" IS NULL)"));
         });
 
         modelBuilder.Entity<AuditLogEntry>(entity =>
