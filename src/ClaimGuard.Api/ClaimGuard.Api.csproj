@@ -8,6 +8,7 @@
   </PropertyGroup>
 
     <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <!-- Pin EF Core to the latest patch so the API and test projects all use the same version.
          Npgsql alone would pull in an older 10.0.x. -->

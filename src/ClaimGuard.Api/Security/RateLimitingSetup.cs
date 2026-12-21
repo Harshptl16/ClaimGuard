@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 namespace ClaimGuard.Api.Security;
@@ -7,8 +8,11 @@ public sealed class RateLimitOptions
 {
     public const string SectionName = "RateLimiting";
 
-    /// <summary>Requests allowed per caller per window.</summary>
+    /// <summary>Requests allowed per caller per window, across the whole API.</summary>
     public int PermitLimit { get; set; } = 100;
+
+    /// <summary>Sign-in attempts allowed per IP address per window. Much lower, to slow password guessing.</summary>
+    public int AuthPermitLimit { get; set; } = 10;
 
     /// <summary>Window length in seconds.</summary>
     public int WindowSeconds { get; set; } = 60;
@@ -16,31 +20,29 @@ public sealed class RateLimitOptions
 
 public static class RateLimitingSetup
 {
+    public const string AuthPolicy = "auth";
+
     /// <summary>
-    /// Global fixed-window limiter partitioned by caller (OWASP API4: unrestricted resource consumption).
-    /// Authenticated callers are keyed by user name; anonymous callers by IP address.
+    /// Rate limiting against unrestricted resource consumption and brute force (OWASP API4, API2):
+    /// a global per-caller limit, plus a stricter per-IP limit on the sign-in endpoint.
     /// </summary>
     public static IServiceCollection AddClaimGuardRateLimiting(this IServiceCollection services, IConfiguration config)
     {
         var options = config.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
+        var window = TimeSpan.FromSeconds(options.WindowSeconds);
 
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
+            // Signed-in callers are keyed by user ID (from the validated token), so one user can't
+            // dodge the limit by switching IPs. Anonymous callers are keyed by IP address.
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-            {
-                var key = context.User.Identity?.IsAuthenticated == true
-                    ? $"user:{context.User.Identity.Name}"
-                    : $"ip:{context.Connection.RemoteIpAddress}";
+                RateLimitPartition.GetFixedWindowLimiter(CallerKey(context), _ => Window(options.PermitLimit, window)));
 
-                return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = options.PermitLimit,
-                    Window = TimeSpan.FromSeconds(options.WindowSeconds),
-                    QueueLimit = 0
-                });
-            });
+            limiter.AddPolicy(AuthPolicy, context =>
+                RateLimitPartition.GetFixedWindowLimiter($"ip:{context.Connection.RemoteIpAddress}",
+                    _ => Window(options.AuthPermitLimit, window)));
 
             limiter.OnRejected = (ctx, _) =>
             {
@@ -51,4 +53,16 @@ public static class RateLimitingSetup
 
         return services;
     }
+
+    private static string CallerKey(HttpContext context) =>
+        context.User.FindFirstValue(ClaimNames.Subject) is { } userId
+            ? $"user:{userId}"
+            : $"ip:{context.Connection.RemoteIpAddress}";
+
+    private static FixedWindowRateLimiterOptions Window(int permits, TimeSpan window) => new()
+    {
+        PermitLimit = permits,
+        Window = window,
+        QueueLimit = 0
+    };
 }
