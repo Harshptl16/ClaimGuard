@@ -5,7 +5,6 @@ namespace ClaimGuard.Api.Controllers;
 
 /// <summary>Shared mapping from service results to HTTP responses with ProblemDetails bodies.</summary>
 [ApiController]
-[Produces("application/json")]
 public abstract class ApiControllerBase : ControllerBase
 {
     protected ActionResult Failure<T>(ServiceResult<T> result)
