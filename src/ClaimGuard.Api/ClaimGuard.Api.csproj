@@ -8,6 +8,9 @@
   </PropertyGroup>
 
     <ItemGroup>
+        <!-- Security pin: CVE-2026-128145 (GHSA-jhxf-6qff-p2jg). The JWT libraries pull in a vulnerable
+         10.0.x version transitively; 10.0.16 is the patched release. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <!-- Pin EF Core to the latest patch so the API and test projects all use the same version.
