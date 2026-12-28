@@ -29,7 +29,8 @@ public class AuthorizationTests(PostgresFixture db)
         var nonexistent = await clientA.GetAsync($"/api/v1/claims/{Guid.NewGuid()}");
 
         Assert.Equal(HttpStatusCode.NotFound, someoneElses.StatusCode);
-        Assert.Equal(await someoneElses.Content.ReadAsStringAsync(), await nonexistent.Content.ReadAsStringAsync());
+                // Identical apart from the per-request traceId, so the response leaks nothing about B's claim.
+        Assert.Equal(await WithoutTraceIdAsync(someoneElses), await WithoutTraceIdAsync(nonexistent));
     }
 
     [Fact]
@@ -199,5 +200,12 @@ public class AuthorizationTests(PostgresFixture db)
         var claim = (await response.Content.ReadFromJsonAsync<ClaimResponse>(ApiFactory.Json))!;
 
         return (a, b, claim);
+    }
+
+    private static async Task<string> WithoutTraceIdAsync(HttpResponseMessage response)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        json.Remove("traceId");
+        return json.ToJsonString();
     }
 }
