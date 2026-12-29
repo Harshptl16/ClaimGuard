@@ -17,13 +17,13 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
         var amount = request.AmountClaimed!.Value;
         var incidentDate = request.IncidentDate!.Value;
 
-        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == policyId, ct);
+        // OWASP API1: a customer can only file against their own policy. Someone else's policy
+        // is reported as "not found", exactly like a policy that doesn't exist.
+        var policy = await db.Policies.AsNoTracking().VisibleTo(currentUser).FirstOrDefaultAsync(p => p.Id == policyId, ct);
         if (policy is null)
         {
             return ServiceResult<ClaimResponse>.NotFound("Policy not found.");
         }
-
-        // Sprint 2: check that the caller owns this policy (OWASP API1). Return NotFound if not.
 
         var now = time.GetUtcNow();
         var today = DateOnly.FromDateTime(now.UtcDateTime);
@@ -65,9 +65,10 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
 
     public async Task<ServiceResult<ClaimResponse>> GetAsync(Guid id, CancellationToken ct)
     {
-        // Sprint 2: owner or adjuster only (OWASP API1). Another customer's claim returns NotFound.
+        // OWASP API1: owner or adjuster only. Another customer's claim returns NotFound.
         var claim = await db.Claims
             .AsNoTracking()
+            .VisibleTo(currentUser)
             .Include(c => c.Notes)
             .FirstOrDefaultAsync(c => c.Id == id, ct);
 
@@ -82,7 +83,9 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
 
         var (page, pageSize) = Paging.Normalize(query.Page, query.PageSize);
 
-        var claims = db.Claims.AsNoTracking();
+        // The queue is adjuster-only (enforced by the controller's policy). The ownership filter
+        // still applies, as defence in depth if that policy is ever loosened by mistake.
+        var claims = db.Claims.AsNoTracking().VisibleTo(currentUser);
         if (query.Status is { } status)
         {
             claims = claims.Where(c => c.Status == status);
@@ -104,7 +107,7 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var claim = await db.Claims.Include(c => c.Notes).FirstOrDefaultAsync(c => c.Id == id, ct);
+        var claim = await db.Claims.VisibleTo(currentUser).Include(c => c.Notes).FirstOrDefaultAsync(c => c.Id == id, ct);
         if (claim is null)
         {
             return ServiceResult<ClaimResponse>.NotFound("Claim not found.");
@@ -148,8 +151,8 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Sprint 2: owner or adjuster only (OWASP API1).
-        if (!await db.Claims.AnyAsync(c => c.Id == claimId, ct))
+        // OWASP API1: owner or adjuster only.
+        if (!await db.Claims.VisibleTo(currentUser).AnyAsync(c => c.Id == claimId, ct))
         {
             return ServiceResult<ClaimNoteResponse>.NotFound("Claim not found.");
         }
@@ -168,7 +171,7 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
     {
         Id = Guid.CreateVersion7(),
         ClaimId = claimId,
-        Author = currentUser.Name,
+        Author = currentUser.DisplayRole,
         Text = text,
         CreatedAt = now
     };
@@ -176,7 +179,7 @@ public sealed class ClaimService(ClaimGuardDbContext db, ICurrentUser currentUse
     private AuditLogEntry Audit(string action, Guid claimId, DateTimeOffset now, string? details = null) => new()
     {
         OccurredAt = now,
-        Actor = currentUser.Name,
+        Actor = currentUser.AuditName,
         Action = action,
         EntityType = nameof(Claim),
         EntityId = claimId,

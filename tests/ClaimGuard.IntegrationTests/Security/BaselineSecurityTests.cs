@@ -36,10 +36,21 @@ public class BaselineSecurityTests(PostgresFixture db)
     }
 
     [Fact]
-    public async Task Unknown_route_returns_problem_details_without_internals() // API8
+    public async Task Unknown_route_returns_401_to_anonymous_callers_so_routes_cannot_be_probed() // API5, API9
     {
         await using var factory = new ApiFactory(db.ConnectionString);
-        var client = factory.CreateClient();
+
+        var response = await factory.CreateClient().GetAsync("/api/v1/does-not-exist");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+ 
+    [Fact]
+    public async Task Unknown_route_returns_problem_details_without_internals_to_signed_in_callers() // API8
+    {
+        await using var factory = new ApiFactory(db.ConnectionString);
+        var customer = await TestData.CreateCustomerAsync(factory);
+        var client = factory.CreateClientFor(customer.User);
 
         var response = await client.GetAsync("/api/v1/does-not-exist");
         var body = await response.Content.ReadAsStringAsync();
@@ -52,7 +63,7 @@ public class BaselineSecurityTests(PostgresFixture db)
         Assert.DoesNotContain("exception", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("stackTrace", body, StringComparison.OrdinalIgnoreCase);
     }
-
+    
     [Fact]
     public async Task Caller_over_the_limit_gets_429_with_retry_after() // API4
     {

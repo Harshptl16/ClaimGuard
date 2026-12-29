@@ -1,4 +1,5 @@
 using ClaimGuard.Api.Data.Entities;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClaimGuard.Api.Data;
@@ -9,6 +10,54 @@ namespace ClaimGuard.Api.Data;
 /// </summary>
 public static class SeedData
 {
+    public const int MinimumDemoPasswordLength = 12;
+
+    public const string AdjusterEmail = "adjuster@example.com";
+    public const string AdminEmail = "admin@example.com";
+
+    /// <summary>
+    /// Creates one customer account per seeded policyholder (same email), plus one adjuster and one admin.
+    /// All share the demo password from configuration. Runs once: skipped if any account exists.
+    /// </summary>
+    public static async Task SeedUsersAsync(ClaimGuardDbContext db, IPasswordHasher<UserAccount> hasher, string demoPassword, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(hasher);
+        ArgumentNullException.ThrowIfNull(time);
+
+        if (await db.Users.AnyAsync())
+        {
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        var holders = await db.Policyholders.AsNoTracking().ToListAsync();
+
+        var accounts = holders
+            .Select(h => NewAccount(h.Email, UserRole.Customer, h.Id, now))
+            .Append(NewAccount(AdjusterEmail, UserRole.Adjuster, null, now))
+            .Append(NewAccount(AdminEmail, UserRole.Admin, null, now))
+            .ToList();
+
+        foreach (var account in accounts)
+        {
+            account.PasswordHash = hasher.HashPassword(account, demoPassword);
+        }
+
+        db.Users.AddRange(accounts);
+        await db.SaveChangesAsync();
+    }
+
+    private static UserAccount NewAccount(string email, UserRole role, Guid? policyholderId, DateTimeOffset now) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Email = email,
+        PasswordHash = string.Empty,
+        Role = role,
+        PolicyholderId = policyholderId,
+        CreatedAt = now
+    };
+
     public static async Task SeedAsync(ClaimGuardDbContext db, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(db);

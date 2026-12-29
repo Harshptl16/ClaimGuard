@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
 using ClaimGuard.Api.Data;
+using ClaimGuard.Api.Data.Entities;
 using ClaimGuard.Api.Security;
 using ClaimGuard.Api.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -19,7 +21,12 @@ builder.Services.AddControllers()
     .AddJsonOptions(json => json.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // OpenAPI document at /openapi/v1.json, browsable with Swagger UI at /swagger (Development only).
-builder.Services.AddOpenApi();
+// The transformer adds Swagger's "Authorize" button for pasting a JWT.
+builder.Services.AddOpenApi(openApi => openApi.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
+
+// JWT bearer authentication, role policies and deny-by-default authorization (OWASP API2, API5).
+// Fails at startup if Jwt:SigningKey is missing or shorter than 256 bits.
+builder.Services.AddClaimGuardAuth(builder.Configuration);
 
 // Per-caller rate limiting (OWASP API4). Limits come from configuration so tests can lower them.
 builder.Services.AddClaimGuardRateLimiting(builder.Configuration);
@@ -36,7 +43,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddDbContext<ClaimGuardDbContext>(options => options.UseNpgsql(connectionString));
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddScoped<ICurrentUser, AnonymousCurrentUser>(); // Sprint 2: JWT-backed user
+builder.Services.AddSingleton<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
+builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<ClaimService>();
 builder.Services.AddScoped<PolicyService>();
 
@@ -52,7 +60,7 @@ app.UseStatusCodePages();           // bare 4xx/5xx -> ProblemDetails body
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(swagger => swagger.SwaggerEndpoint("/openapi/v1.json", "ClaimGuard API v1"));
 }
 else
@@ -62,21 +70,23 @@ else
 }
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
-app.UseRateLimiter();
-
-// Sprint 2 adds: app.UseAuthentication(); app.UseAuthorization();
+app.UseAuthentication();            // validates the JWT, if any, and sets HttpContext.User
+app.UseRateLimiter();               // after authentication, so signed-in callers are limited per user
+app.UseAuthorization();             // enforces role policies and the deny-by-default fallback
 
 // --- Endpoints ------------------------------------------------------------
 
-app.MapHealthChecks("/health").DisableRateLimiting();
+// The only anonymous endpoints: health, API info, sign-in and (in Development) the OpenAPI document.
+app.MapHealthChecks("/health").AllowAnonymous().DisableRateLimiting();
 
 app.MapGet("/api/v1", () => Results.Ok(new
     {
         name = "ClaimGuard API",
         version = "v1",
-        status = "Sprint 1"
+        status = "Sprint 2"
     }))
-    .WithName("GetApiInfo");
+    .WithName("GetApiInfo")
+    .AllowAnonymous();
 
 app.MapControllers();
 

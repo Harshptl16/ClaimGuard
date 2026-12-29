@@ -5,7 +5,8 @@ public enum ServiceError
     None,
     NotFound,
     Conflict,
-    Invalid
+    Invalid,
+    Unauthorized
 }
 
 /// <summary>
@@ -31,6 +32,8 @@ public sealed record ServiceResult<T>
     public static ServiceResult<T> NotFound(string message) => new() { Error = ServiceError.NotFound, Message = message };
 
     public static ServiceResult<T> Conflict(string message) => new() { Error = ServiceError.Conflict, Message = message };
+
+    public static ServiceResult<T> Unauthorized(string message) => new() { Error = ServiceError.Unauthorized, Message = message };
 
     public static ServiceResult<T> Invalid(string field, string message) =>
         new() { Error = ServiceError.Invalid, Field = field, Message = message };

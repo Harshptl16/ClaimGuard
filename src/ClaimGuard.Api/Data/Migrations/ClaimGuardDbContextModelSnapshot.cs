@@ -218,6 +218,52 @@ namespace ClaimGuard.Api.Data.Migrations
                     b.ToTable("Policyholders");
                 });
 
+            modelBuilder.Entity("ClaimGuard.Api.Data.Entities.UserAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LockoutEndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("PolicyholderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("PolicyholderId");
+
+                    b.ToTable("Users", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_policyholder_matches_role", "(\"Role\" = 'Customer' AND \"PolicyholderId\" IS NOT NULL) OR (\"Role\" <> 'Customer' AND \"PolicyholderId\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("ClaimGuard.Api.Data.Entities.Claim", b =>
                 {
                     b.HasOne("ClaimGuard.Api.Data.Entities.Policy", "Policy")
@@ -247,6 +293,16 @@ namespace ClaimGuard.Api.Data.Migrations
                         .HasForeignKey("PolicyholderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Policyholder");
+                });
+
+            modelBuilder.Entity("ClaimGuard.Api.Data.Entities.UserAccount", b =>
+                {
+                    b.HasOne("ClaimGuard.Api.Data.Entities.Policyholder", "Policyholder")
+                        .WithMany()
+                        .HasForeignKey("PolicyholderId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Policyholder");
                 });

@@ -15,6 +15,8 @@ public abstract class ApiControllerBase : ControllerBase
         {
             case ServiceError.NotFound:
                 return Problem(statusCode: StatusCodes.Status404NotFound, title: result.Message);
+            case ServiceError.Unauthorized:
+                return Problem(statusCode: StatusCodes.Status401Unauthorized, title: result.Message);
             case ServiceError.Conflict:
                 return Problem(statusCode: StatusCodes.Status409Conflict, title: result.Message);
             case ServiceError.Invalid:
